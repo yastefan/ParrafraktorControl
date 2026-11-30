@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  Engine, MODES, PARAMETER_DEFAULTS, PATCH_DEFAULTS, ROTATE_STOP, readPositions, writeUniverses,
+  Engine, MODES, PARAMETER_DEFAULTS, PATCH_DEFAULTS, ROTATE_STOP, readPositions, rotateRpm, rotateValue, writeUniverses,
   selection, tiltDegrees, tiltValue, type Parameter,
 } from "@parrafraktor/engine";
 
@@ -146,6 +146,22 @@ describe("DMX", () => {
     expect(tiltValue(180)).toBe(65535);
     expect(tiltValue(400)).toBe(65535);
     expect(tiltDegrees(tiltValue(33.3))).toBeCloseTo(33.3, 2);
+  });
+
+  it("TiltRotate as the mirror firmware reads it", () => {
+    expect(rotateValue(0, 6)).toBe(ROTATE_STOP);
+    // full speed: 250-side and 5-side, never 0 or 255 (no function in the firmware)
+    expect(rotateValue(6, 6)).toBe(249);
+    expect(rotateValue(-6, 6)).toBe(5);
+    expect(rotateValue(100, 6)).toBe(249);
+    // slowest step just outside the dead zone 122 … 132
+    expect(rotateValue(6 / 117, 6)).toBe(133);
+    expect(rotateValue(-6 / 117, 6)).toBe(121);
+    for (const v of [0, 4, 122, 127, 132, 251, 255]) expect(rotateRpm(v, 6)).toBe(0);
+    // what is sent comes back as the nearest speed the firmware can do
+    for (const rpm of [-5.5, -2, -0.3, 0.3, 1, 2.5, 4, 6]) {
+      expect(rotateRpm(rotateValue(rpm, 6), 6)).toBeCloseTo(rpm, 0);
+    }
   });
 
   it("writes the patch and reads it back", () => {

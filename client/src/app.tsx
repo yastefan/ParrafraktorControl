@@ -58,7 +58,7 @@ const ZOOM_KEY = "parrafraktor.zoom";
 const HAZE_KEY = "parrafraktor.nebel";
 const HAZE_LAMP_KEY = "parrafraktor.nebelLampeVorn";   // new name: the default is now in front of the elements
 const HAZE_ZOOM_KEY = "parrafraktor.nebelZoom";
-const HAZE_SIDE_KEY = "parrafraktor.nebelSeiteVorn";
+const HAZE_SIDE_KEY = "parrafraktor.nebelSeiteBeide";   // new name: the default is now both sides
 const SIDE_NAME: Record<MirrorSide, string> = { hinten: "Back", vorn: "Front", beide: "Both" };
 function readZoom(storageKey = ZOOM_KEY, fallback: number = ZOOM.default): number {
   const z = Number(read(storageKey));
@@ -76,7 +76,7 @@ const depthText = (z: number): string =>
   z >= 1 ? `${(z - 1).toFixed(1)} m in front` : z <= 0 ? `${(-z).toFixed(1)} m behind` : "inside";
 function readSide(): MirrorSide {
   const s = read(HAZE_SIDE_KEY);
-  return s === "hinten" || s === "beide" ? s : "vorn";
+  return s === "hinten" || s === "vorn" ? s : "beide";
 }
 function readLamp(): { x: number; y: number } {
   try {

@@ -117,9 +117,9 @@ export function SettingsPanel({ state, close }: Props) {
 
         <Group title="Mirrors">
           <Slider
-            name="TiltRotate max." unit=" rpm" step={1} limits={LIMITS.rotateMaxUpm}
+            name="TiltRotate max." unit=" rpm" step={0.1} limits={LIMITS.rotateMaxUpm}
             value={draft.rotateMaxUpm} set={(v) => immediate({ rotateMaxUpm: v })}
-            help="Speed at DMX 0 or 255. Placeholder until the mirror firmware is known."
+            help="Fastest speed of the mirrors (TiltRotate 5 or 250). The firmware turns at about 5.7 rpm, if 0 … 65535 on tilt is exactly one turn."
           />
         </Group>
 

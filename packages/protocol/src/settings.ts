@@ -46,7 +46,7 @@ export interface Layout {
 export interface Settings {
   aufbau: Layout;
   patch: PatchElement[];   // universe and start address per element
-  rotateMaxUpm: number;    // revolutions per minute at TiltRotate 0 or 255
+  rotateMaxUpm: number;    // revolutions per minute at the fastest TiltRotate value (5 or 250)
   ueberblendungS: number;  // cross-fade when taking over and releasing, 0 = jump
   // Impulses: tilt in degrees for flash open (light from behind) and flash close (light from outside)
   flash: ImpulseAngles;
@@ -61,8 +61,9 @@ export const SETTINGS_DEFAULTS: Readonly<Settings> = {
   // front vertical, middle diagonal, back horizontal
   aufbau: { anordnung: "reihe", drehung: [0, 45, 90] },
   patch: PATCH_DEFAULTS.map((e) => ({ ...e })),
-  // placeholder until the speed of the mirror firmware is known – deliberately slow
-  rotateMaxUpm: 10,
+  // mirror firmware: 64 MHz / 65 / 101 timer ticks, one step every 8 ticks at full speed,
+  // 12800 steps per turn → 5.7 rpm (if 12800 steps really are one turn)
+  rotateMaxUpm: 5.7,
   ueberblendungS: 2,
   // placeholder until the angles are determined on the real installation
   flash: { auf: 90, zu: 0 },
