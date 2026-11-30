@@ -1,7 +1,7 @@
 // Mirror positions to DMX, as in the grandMA3 fixture "Gobbesso Parrafraktor", mode Standard:
 // 37 channels per element. Per mirror i (0 … 11) from the start address:
 //   3i+1 / 3i+2  Tilt 16 bit (coarse/fine), −180 … +180°
-//   3i+3         TiltRotate 8 bit, 0x7F = stopped, 0 or 255 = full speed in either direction
+//   3i+3         TiltRotate 8 bit, 0x7F = stopped, 5 or 250 = full speed in either direction (see rotateValue)
 //   37           Dimmer, only for the MA's 3D preview
 import { ELEMENTS, MIRRORS_PER_ELEMENT } from "./layout.js";
 import type { Position } from "./pattern.js";
@@ -35,11 +35,40 @@ export const tiltValue = (degrees: number): number =>
 
 export const tiltDegrees = (value: number): number => TILT_MIN + (value / 65535) * (TILT_MAX - TILT_MIN);
 
-// Speed → TiltRotate. maxRpm = revolutions per minute at DMX 0 or 255.
-export const rotateValue = (rpm: number, maxRpm: number): number =>
-  clamp(Math.round(ROTATE_STOP + (rpm / maxRpm) * 128), 0, 255);
+// TiltRotate as the mirror firmware reads it (parafraktor-stm32, stepper.c, do_steps):
+//   5 … 121   turns towards lower tilt, fastest at 5
+//   122 … 132 stops (dead zone)
+//   133 … 250 turns towards higher tilt, fastest at 250
+//   0 … 4, 251 … 255  no function: the mirror stops and goes to its tilt
+// Speed step s = |value − 127| − 5. The motor steps every floor(1000 / s) timer ticks, so the
+// speed is proportional to 1 / floor(1000 / s): fine at low speeds, coarse near the top.
+// Used here: s = 1 … 117 in both directions (5 … 249), symmetric.
+const ROTATE_DEAD_ZONE = 5;
+export const ROTATE_STEPS = 117;
+const rotateInterval = (s: number) => Math.floor(1000 / s);
+// Speed of step s as a fraction of the fastest step
+const rotateFraction = (s: number): number => (s <= 0 ? 0 : rotateInterval(ROTATE_STEPS) / rotateInterval(s));
+const ROTATE_FRACTIONS = Array.from({ length: ROTATE_STEPS + 1 }, (_, s) => rotateFraction(s));
 
-export const rotateRpm = (value: number, maxRpm: number): number => ((value - ROTATE_STOP) / 128) * maxRpm;
+// Speed → TiltRotate. maxRpm = revolutions per minute at the fastest value (5 or 249/250).
+// Picks the firmware step whose real speed comes closest.
+export function rotateValue(rpm: number, maxRpm: number): number {
+  const wanted = maxRpm > 0 ? Math.min(1, Math.abs(rpm) / maxRpm) : 0;
+  let best = 0;
+  for (let s = 1; s <= ROTATE_STEPS; s++) {
+    if (Math.abs(ROTATE_FRACTIONS[s]! - wanted) <= Math.abs(ROTATE_FRACTIONS[best]! - wanted)) best = s;
+  }
+  if (best === 0) return ROTATE_STOP;
+  return rpm > 0 ? ROTATE_STOP + ROTATE_DEAD_ZONE + best : ROTATE_STOP - ROTATE_DEAD_ZONE - best;
+}
+
+// The other way, e.g. for what the MA sends
+export function rotateRpm(value: number, maxRpm: number): number {
+  if (value < ROTATE_DEAD_ZONE || value > 255 - ROTATE_DEAD_ZONE) return 0;
+  const d = value - ROTATE_STOP;
+  const s = Math.abs(d) - ROTATE_DEAD_ZONE;
+  return s <= 0 ? 0 : Math.sign(d) * rotateFraction(s) * maxRpm;
+}
 
 // All universes the patch uses
 export const patchUniverses = (patch: readonly PatchElement[]): number[] =>
