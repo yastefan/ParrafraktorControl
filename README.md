@@ -121,7 +121,7 @@ Impulse (Live-Seite)
 | Offset-Regler lange drücken (0,6 s) | **Offset je Element**: die Regler stellen Off. 1, 2, 3 und alle zusammen (verschiebt alle, Abstände bleiben). Drücken setzt ein Element auf den gemeinsamen Offset, der vierte Regler gedrückt macht alle gleich (Vorgabe). Lange drücken oder Wischen: zurück. Haben die Elemente verschiedene Offsets, heißt das Feld „Offset 1–3“ |
 | Regler drücken / Streifen antippen | Vorgabewert (außer im Impulse-Menü) |
 | Touchstreifen wischen | Reglerseite wechseln (außer im Impulse-Menü) |
-| Output halten, Order dazu, 2 s | nur auf dem Pi mit Netz-Menü: Code-Eingabe, siehe [Network menu](#network-menu-on-the-stream-deck-pi-only) |
+| Output halten, Order dazu, 2 s | nur auf dem Pi mit System-Menü: Code-Eingabe, siehe [System menu](#system-menu-on-the-stream-deck-pi-only) |
 
 ### Raspberry Pi as controller
 
@@ -172,7 +172,7 @@ For an own Wi-Fi for the iPad, add name and password (8–63 characters):
 sudo pi/setup.sh --ip 2.0.0.50/8 --ap-ssid Parrafraktor --ap-password 'secret-password'
 ```
 
-`--net-code NNNN` adds the [network menu on the Stream Deck](#network-menu-on-the-stream-deck-pi-only).
+`--net-code NNNN` adds the [system menu on the Stream Deck](#system-menu-on-the-stream-deck-pi-only) (network, settings, output, update).
 
 The iPad then finds the app at https://192.168.4.1:8443 or http://192.168.4.1 (`--ap-address`, default `192.168.4.1/24`) or at parrafraktor.local. Default is 5 GHz on channel 36, usually quieter in rooms with many networks; `--ap-band bg` uses 2.4 GHz (channel 6), which reaches further and through walls. The country code (`--country`, default DE) sets the allowed channels. The Pi's Wi-Fi chip cannot be an access point and join another Wi-Fi at the same time: the Wi-Fi used for the setup stays saved but only comes back while the access point is off (`parrafraktor hotspot off`; `parrafraktor update` does that by itself). Nothing is forwarded into the lighting network. For HTTPS, include the access point's address in the `mkcert` call (e.g. `192.168.4.1`).
 
@@ -203,13 +203,25 @@ This shows whether overlay, data partition, service, watchdog, logs and Stream D
 | `parrafraktor restart` | restart the service only |
 | `parrafraktor setup` | run the setup again, without options with the ones from last time |
 
-#### Network menu on the Stream Deck (Pi only)
+#### System menu on the Stream Deck (Pi only)
 
-With `--net-code NNNN` at setup (four digits 1–8) the Stream Deck has a network menu – without a computer, even when Wi-Fi or LAN are set wrong. Give the code only at setup, never write it into the repository.
+With `--net-code NNNN` at setup (four digits 1–8) the Stream Deck has a system menu: network, settings, output and update – without a computer, even when Wi-Fi or LAN are set wrong. Give the code only at setup, never write it into the repository.
 
-1. In the main menu press and hold **Output**, within 0.6 s add **Order**, hold both for 2 s. Output does not switch and Order does not advance; both keys show "Network · hold …".
+1. In the main menu press and hold **Output**, within 0.6 s add **Order**, hold both for 2 s. Output does not switch and Order does not advance; both keys show "System · hold …".
 2. Enter the code with the keys: top left 1 … top right 4, bottom left 5 … bottom right 8. The strip shows the input as dots. Wrong code or 10 s without input: back to the main menu.
-3. In the menu:
+3. The system menu (the strip shows LAN, Wi-Fi, outputs and the version):
+
+```
+┌──────────┬──────────┬──────────┬──────────┐
+│Network › │Settings ›│ Output › │  Update  │
+├──────────┼──────────┼──────────┼──────────┤
+│‹ Back    │ LAN now  │ WLAN now │Last upd. │
+└──────────┴──────────┴──────────┴──────────┘
+```
+
+**Update**: hold 2 s – runs `parrafraktor update` (see [Updates](#updates) below): protection off, reboot, own Wi-Fi off, apt, `git pull`, build, protection on, reboot, own Wi-Fi on. It needs internet via the saved Wi-Fi or a LAN cable with gateway. The Stream Deck goes dark during the reboots; the update is done when the own Wi-Fi is back. "Last update" shows "running", "ok" with the date or "FAILED" (details: `parrafraktor status`). It is started by `/usr/local/sbin/parrafraktor-update-start` (from `pi/update-start.sh`, owned by root), which the service may call via sudo. A Pi set up before this shows "not set up" until its next `parrafraktor update` (or `parrafraktor setup`).
+
+**Network ›**
 
 ```
 ┌──────────┬──────────┬──────────┬──────────┐
@@ -231,9 +243,52 @@ With `--net-code NNNN` at setup (four digits 1–8) the Stream Deck has a networ
 
 Saved in `/daten/parrafraktor/netz.json`; at boot `parrafraktor-netz.service` applies the settings again, because the write protection discards changes to the system otherwise. They are applied by `/usr/local/sbin/parrafraktor-netz` (from `pi/network.sh`), which the service may call via sudo – only this one program. If the lighting network changes, check the target IP of Art-Net/sACN in the app's settings menu.
 
+**Settings ›** – the same settings as in the app's settings menu; they apply at once. Pressing an encoder sets the default.
+
+```
+┌──────────┬──────────┬──────────┬──────────┐
+│ Motion   │ Impulses │ Layout   │Arrangem. │
+├──────────┼──────────┼──────────┼──────────┤
+│‹ Back    │Autostart │Autostart │          │
+│          │ output   │ Auto     │          │
+└──────────┴──────────┴──────────┴──────────┘
+```
+
+| Control | Function |
+|---|---|
+| Motion | encoders: crossfade (0–10 s), tilt speed max. (°/s, 0 = off), TiltRotate max. (rpm) |
+| Impulses | encoders: tilt for flash Open and Close |
+| Layout | encoders: rotation of element 1–3 |
+| Swipe on the strip | next encoder page |
+| Arrangement | side by side / one behind the other |
+| Autostart output, Autostart Auto | **hold** 0.6 s: on/off (red when on) |
+
+**Output ›**
+
+```
+┌──────────┬──────────┬──────────┬──────────┐
+│ Art-Net  │  sACN    │ Scenes   │ Scenes   │
+│          │          │ record   │ playback │
+├──────────┼──────────┼──────────┼──────────┤
+│‹ Back    │  Reset   │  Patch   │  Apply   │
+└──────────┴──────────┴──────────┴──────────┘
+```
+
+| Control | Function |
+|---|---|
+| Art-Net, sACN | output on/off at once (the outputs restart) |
+| Scenes record, Scenes playback | light scenes, as in the app |
+| Encoders | start address of element 1, 2, 3 and the universe of all three (turn fast: steps of ten), press: as saved |
+| Patch | shows the universe, red "overlap!" if two elements overlap |
+| Apply, Reset | the patch is a draft: only Apply applies it |
+
+Target IPs, network cards and sACN priority stay in the app's settings menu.
+
 **3. Exhibition without MA**: in the app's settings menu under **Autostart** turn on "Autostart output", if needed also "Autostart Auto" (see [Ausgabe und Output](#ausgabe-und-output)).
 
-**Updates**: one command does everything and continues across reboots by itself:
+#### Updates
+
+One command (or the key **Update** in the system menu on the Stream Deck) does everything and continues across reboots by itself:
 
 ```bash
 parrafraktor update
@@ -241,7 +296,7 @@ parrafraktor update
 
 1. protection off, reboot (skipped if the system is writable already),
 2. own Wi-Fi off, so the Pi joins the saved Wi-Fi with internet (or internet via a LAN cable with gateway),
-3. apt full-upgrade, `git pull`, then `pi/setup.sh --refresh` with the saved options: packages (`pi/packages.sh`), `npm ci`, build, service, watchdog, network menu, update unit – partitions and network connections stay untouched,
+3. apt full-upgrade, `git pull`, then `pi/setup.sh --refresh` with the saved options: packages (`pi/packages.sh`), `npm ci`, build, service, watchdog, system menu, update unit – partitions and network connections stay untouched,
 4. overlay module into every initramfs, protection on, reboot,
 5. check that the protection is really active (root is `overlay`; if not: rebuild the initramfs and reboot once more), own Wi-Fi on, service running.
 
@@ -271,8 +326,8 @@ For maintenance by hand (other changes to the system): `parrafraktor protect off
 2. Save presets, change settings, turn on Autostart output.
 3. Pull the power several times during operation, also **right after saving a preset** (within a second) and while Auto is cross-fading.
 4. With own Wi-Fi: the iPad reconnects by itself after every start and reaches the app.
-5. With network menu: Wi-Fi off/on, LAN to DHCP (without DHCP server: fixed IP after about 15 s), another fixed IP – each still so after a reboot.
-6. `parrafraktor update` from start to end, also with SSH over the own Wi-Fi: afterwards `parrafraktor status` shows protection ON/ON, own Wi-Fi on, the new version and "last one ok"; `parrafraktor check` is green.
+5. With system menu: Wi-Fi off/on, LAN to DHCP (without DHCP server: fixed IP after about 15 s), another fixed IP – each still so after a reboot.
+6. `parrafraktor update` from start to end (once from the Stream Deck too), also with SSH over the own Wi-Fi: afterwards `parrafraktor status` shows protection ON/ON, own Wi-Fi on, the new version and "last one ok"; `parrafraktor check` is green.
 7. After every start: presets and settings are there (the log `journalctl -u parrafraktor` may say "backup … used"), the Stream Deck runs, the output starts by itself, `parrafraktor check` is green.
 
 Sources: [Raspberry Pi OS downloads](https://www.raspberrypi.com/software/operating-systems/), [Raspberry Pi documentation: configuration (overlay file system)](https://www.raspberrypi.com/documentation/computers/configuration.html), [raspi-config, branch trixie (`do_overlayfs`)](https://github.com/RPi-Distro/raspi-config/blob/trixie/raspi-config), [raspi-config#306 (overlay missing after kernel update)](https://github.com/RPi-Distro/raspi-config/issues/306), [raspberrypi-sys-mods, branch pios/trixie (`resize_early`, `rpi-resize.service`)](https://github.com/RPi-Distro/raspberrypi-sys-mods/tree/pios/trixie), [forum: resize on Trixie](https://forums.raspberrypi.com/viewtopic.php?t=395602), [systemd-system.conf (watchdog)](https://www.freedesktop.org/software/systemd/man/latest/systemd-system.conf.html), [Linux driver bcm2835_wdt](https://github.com/torvalds/linux/blob/master/drivers/watchdog/bcm2835_wdt.c), [NetworkManager: nmcli settings (wifi, `ipv4.method shared`)](https://networkmanager.dev/docs/api/latest/nm-settings-nmcli.html), [white paper "Making a more resilient file system"](https://pip.raspberrypi.com/documents/RP-003610-WP-Making-a-more-resilient-file-system.pdf), [Debian: nodejs in Trixie](https://packages.debian.org/trixie/nodejs), [NodeSource distributions](https://github.com/nodesource/distributions), [trixie-feedback#75](https://github.com/raspberrypi/trixie-feedback/issues/75).

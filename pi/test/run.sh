@@ -111,7 +111,7 @@ P() { "$T/repo/pi/parrafraktor" "$@"; }
 # Starts the update, then plays the unit at every boot until nothing reboots any more
 run_update() {
   BOOTS=0
-  P update > "$T/out" 2>&1
+  if [ "${1:-}" = helper ]; then "$T/update-start" start > "$T/out" 2>&1; else P update > "$T/out" 2>&1; fi
   while :; do
     if [ -f "$T/f/rebooted" ]; then boot; BOOTS=$((BOOTS + 1)); [ "$BOOTS" -gt 6 ] && { fail "endless reboots"; return; }
     elif [ -f "$T/f/unit_started" ]; then rm -f "$T/f/unit_started"
@@ -159,6 +159,19 @@ expect "apt full-upgrade ran" called "apt-get -y -o Dpkg::Options::=--force-conf
 expect "setup --refresh with saved options as repo user" called "setup --refresh --ip 2.0.0.50/8 --ap-ssid Test --ap-password secret pass user=pi"
 expect "status shows last update ok" bash -c "'$T/repo/pi/parrafraktor' status | grep -q 'Update:         last one ok'"
 expect "log on /daten" grep -q "Update finished" "$PF_DATA_MOUNT/.parrafraktor-update/update.log"
+
+echo "== update started by the Stream Deck helper (pi/update-start.sh)"
+sed -e "s#@BIN@#$T/repo/pi/parrafraktor#" "$HERE/update-start.sh" > "$T/update-start"; chmod +x "$T/update-start"
+"$T/update-start" > "$T/out" 2>&1; expect "helper refuses without the argument start" [ $? -eq 2 ]
+"$T/update-start" anwenden > "$T/out" 2>&1; expect "  … and with another argument" [ $? -eq 2 ]
+protected_pi; run_update helper
+expect "result ok" [ "$(last U_RESULT)" = ok ]
+expect "two reboots" [ "$BOOTS" = 2 ]
+expect "protected again" protected
+expect "own Wi-Fi on again" ap_on
+expect "new version pulled" head_is "$NEW"
+fresh_pi; boot; run_update helper
+expect "writable Pi: result ok" [ "$(last U_RESULT)" = ok ]
 
 echo "== update from writable Pi (no reboot first)"
 fresh_pi; boot; run_update
