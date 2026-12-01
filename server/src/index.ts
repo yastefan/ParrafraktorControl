@@ -8,8 +8,9 @@
 //   TLS_CERT, TLS_KEY    certificate and key (PEM) for HTTPS – needed for the offline cache on the iPad
 //   HTTP_PORT            with HTTPS additionally unencrypted on this port (fallback for certificate trouble)
 //   STREAMDECK=off       do not use the Stream Deck ("aus" works too)
-//   PARRAFRAKTOR_NETZ_CODE  Pi: four-digit code (keys 1–8) for the network menu on the Stream Deck, without: no menu
-//   PARRAFRAKTOR_NETZ_BEFEHL, PARRAFRAKTOR_NETZ_SCHNITTSTELLE  helper (via sudo) and LAN port
+//   PARRAFRAKTOR_NETZ_CODE  Pi: four-digit code (keys 1–8) for the system menu on the Stream Deck, without: no menu
+//   PARRAFRAKTOR_NETZ_BEFEHL, PARRAFRAKTOR_NETZ_SCHNITTSTELLE  network helper (via sudo) and LAN port
+//   PARRAFRAKTOR_UPDATE_HELPER, PARRAFRAKTOR_UPDATE_DIR  update helper (via sudo) and its state directory
 import { networkInterfaces } from "node:os";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,6 +25,7 @@ import { StreamDeckModule } from "./input/streamdeck/index.js";
 import { errorText, log } from "./log.js";
 import { MaListener } from "./ma-listener.js";
 import { networkFromEnv } from "./network.js";
+import { updaterFromEnv } from "./update.js";
 import { Store } from "./store.js";
 import { Controller, parameterOff } from "./controller.js";
 import { Ticker } from "./ticker.js";
@@ -85,10 +87,12 @@ const ticker = new Ticker(controller, { outputs: () => outputs, maListener: () =
 // ---------- Controls on the computer ----------
 
 const inputs: InputModule[] = [];
-// Network menu on the Stream Deck only if pi/setup.sh turned it on (PARRAFRAKTOR_NETZ_CODE)
+// System menu on the Stream Deck (network, settings, output, update) only if pi/setup.sh turned it
+// on (PARRAFRAKTOR_NETZ_CODE)
 const network = networkFromEnv(store);
-if (network) log("network", "network menu on the Stream Deck on");
-if (process.env.STREAMDECK !== "aus" && process.env.STREAMDECK !== "off") inputs.push(new StreamDeckModule(controller, network));
+const updater = network ? updaterFromEnv() : null;
+if (network) log("network", "system menu on the Stream Deck on");
+if (process.env.STREAMDECK !== "aus" && process.env.STREAMDECK !== "off") inputs.push(new StreamDeckModule(controller, network, updater));
 // Add further modules (MIDI, OSC) here, see input/midi.ts and input/osc.ts
 
 // ---------- State for the clients ----------

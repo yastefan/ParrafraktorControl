@@ -25,15 +25,38 @@
 // Touch strip in the impulse menu: tap = the chosen kind from there, swipe = it runs through in the
 // direction of the swipe. How fast is set by the spread.
 //
-// Network menu (only on the Pi, when pi/setup.sh turns it on with --net-code):
+// System menu (only on the Pi, when pi/setup.sh turns it on with --net-code):
 // In the main menu press and hold Output, within 0.6 s add Order, hold both 2 s – Output does not
 // switch and Order does not step meanwhile. Then four keys as the code (top left 1 … bottom right 8).
+//   ┌──────────┬──────────┬──────────┬──────────┐
+//   │Network › │Settings ›│ Output › │  Update  │   Update: hold 2 s, runs "parrafraktor update"
+//   ├──────────┼──────────┼──────────┼──────────┤
+//   │‹ Back    │ LAN now  │ WLAN now │ Last upd.│
+//   └──────────┴──────────┴──────────┴──────────┘
+// Network:
 //   ┌──────────┬──────────┬──────────┬──────────┐
 //   │  WLAN    │  LAN     │  Mask    │  Apply   │   Wi-Fi on/off, LAN DHCP (fallback fixed IP)/fixed
 //   ├──────────┼──────────┼──────────┼──────────┤
 //   │‹ Back    │  Reset   │ LAN now  │ WLAN now │   Reset: drop the draft
 //   └──────────┴──────────┴──────────┴──────────┘
 // Encoders: one each for the four numbers of the fixed IP. Only "Apply" applies.
+// Settings (apply at once, like in the client; pressing an encoder sets the default):
+//   ┌──────────┬──────────┬──────────┬──────────┐
+//   │ Motion   │ Impulses │ Layout   │Arrangem. │   first three: encoder page (also by swiping)
+//   ├──────────┼──────────┼──────────┼──────────┤
+//   │‹ Back    │Autostart │Autostart │          │   Autostart: hold 0.6 s
+//   │          │ output   │ Auto     │          │
+//   └──────────┴──────────┴──────────┴──────────┘
+// Encoder pages: Motion = crossfade, tilt speed max., TiltRotate max.; Impulses = flash open/close;
+// Layout = rotation of element 1–3.
+// Output:
+//   ┌──────────┬──────────┬──────────┬──────────┐
+//   │ Art-Net  │  sACN    │ Scenes   │ Scenes   │   on/off at once (restarts the outputs)
+//   │          │          │ record   │ playback │
+//   ├──────────┼──────────┼──────────┼──────────┤
+//   │‹ Back    │  Reset   │  Patch   │  Apply   │   patch as a draft, only Apply applies
+//   └──────────┴──────────┴──────────┴──────────┘
+// Encoders: start address of element 1–3, universe of all three.
 //
 // Offset per element: a long press (0.6 s) on the offset encoder puts Off. 1, 2, 3 and the common
 // offset (shifts all, distances stay) on the four encoders; a long press on one of them or a swipe
@@ -46,7 +69,14 @@ import type { ImpulseKind, Mode } from "@parrafraktor/engine";
 import { isUsed, type ImpulseControl, type SwitchParameter, type SteppedParameter, type NumericParameter } from "@parrafraktor/protocol";
 import type { Tone } from "./images.js";
 
-export type Menu = "main" | "pattern" | "presets" | "impulse" | "code" | "network";
+export type Menu = "main" | "pattern" | "presets" | "impulse" | "code" | "system";
+export type SystemMenu = "system" | "network" | "settings" | "output";
+
+// What a key does: tap, hold or both (then a tap only triggers on release)
+export interface Action {
+  tap?: () => void;
+  hold?: { ms: number; run: () => void };
+}
 
 export type Encoder =
   | { kind: "numeric"; name: NumericParameter }
@@ -110,10 +140,39 @@ export const KEY_BACK = 4;
 export const KEY_PAGE = 7;
 export const SLOTS = [0, 1, 2, 3, 5, 6] as const;
 
-export const HOLD_MS = { output: 600, presetStore: 800, network: 2000, encoderLong: 600 } as const;
+export const HOLD_MS = { output: 600, presetStore: 800, network: 2000, encoderLong: 600, update: 2000 } as const;
 
-// Network menu
+// System menu
 export const CODE_WAIT_MS = 10_000;   // without input back to the main menu
+export const SYSTEM_KEYS = {
+  network: 0,
+  settings: 1,
+  output: 2,
+  update: 3,
+  back: 4,
+  lanState: 5,
+  wifiState: 6,
+  updateState: 7,
+} as const;
+export const SETTINGS_KEYS = {
+  motion: 0,
+  impulses: 1,
+  layout: 2,
+  arrangement: 3,
+  back: 4,
+  autostartOutput: 5,
+  autostartAuto: 6,
+} as const;
+export const OUTPUT_KEYS = {
+  artnet: 0,
+  sacn: 1,
+  record: 2,
+  playback: 3,
+  back: 4,
+  reset: 5,
+  patch: 6,
+  apply: 7,
+} as const;
 export const NETWORK_KEYS = {
   wifi: 0,
   lan: 1,

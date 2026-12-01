@@ -10,7 +10,8 @@
 #   - udev rule for the Stream Deck + (access without root)
 #   - fixed IP in the lighting network (NetworkManager) with --ip
 #   - own Wi-Fi (access point) for the iPad with --ap-ssid
-#   - network menu on the Stream Deck (Wi-Fi, LAN DHCP/fixed, IP) with --net-code
+#   - system menu on the Stream Deck (network: Wi-Fi, LAN DHCP/fixed, IP; settings; output; update)
+#     with --net-code
 #   - command "parrafraktor" (/usr/local/bin) with menu, help and the one-step update
 #   - finally: system write-protected (overlay file system via raspi-config)
 #
@@ -237,11 +238,11 @@ if [ -f "$REPO/zertifikate/server.pem" ] && [ -f "$REPO/zertifikate/server-key.p
   TLS_LINES="Environment=PORT=8443 HTTP_PORT=80 TLS_CERT=zertifikate/server.pem TLS_KEY=zertifikate/server-key.pem"
   echo "Certificates found: HTTP on port 80, HTTPS on port 8443 (iPad app)"
 fi
-# With the network menu the service calls the helper via sudo; a CapabilityBoundingSet would keep sudo
-# from becoming root, so then without. Without the network menu the service keeps just this one right.
+# With the system menu the service calls the helpers via sudo; a CapabilityBoundingSet would keep sudo
+# from becoming root, so then without. Without the system menu the service keeps just this one right.
 RIGHTS_LINES="CapabilityBoundingSet=CAP_NET_BIND_SERVICE"
 if [ -n "$NET_CODE" ]; then
-  RIGHTS_LINES="Environment=PARRAFRAKTOR_NETZ_CODE=$NET_CODE PARRAFRAKTOR_NETZ_SCHNITTSTELLE=$INTERFACE"
+  RIGHTS_LINES="Environment=PARRAFRAKTOR_NETZ_CODE=$NET_CODE PARRAFRAKTOR_NETZ_SCHNITTSTELLE=$INTERFACE PARRAFRAKTOR_UPDATE_DIR=$PF_UPDATE_DIR"
 fi
 cat > "$PF_SYSTEMD/parrafraktor.service" <<EOF
 [Unit]
@@ -347,10 +348,12 @@ if [ "$REFRESH" = 0 ]; then
   fi
 fi
 
-# ---------- 8. Network menu on the Stream Deck ----------
-step "Network menu"
+# ---------- 8. System menu on the Stream Deck (network, update) ----------
+step "System menu (Stream Deck)"
 # Name, argument "anwenden" and the file netz.json are shared with the server (server/src/network.ts)
 NET_HELPER=/usr/local/sbin/parrafraktor-netz
+UPDATE_HELPER=/usr/local/sbin/parrafraktor-update-start   # name shared with server/src/update.ts
+UPDATE_SUDOERS=/etc/sudoers.d/parrafraktor-update
 if [ -n "$NET_CODE" ]; then
   # Helper owned by root outside the repository: inside the repository the user could change it
   # and run it as root via sudo
@@ -362,6 +365,15 @@ if [ -n "$NET_CODE" ]; then
   visudo -cf "$SUDOERS.new" >/dev/null || die "sudoers rule invalid"
   install -o root -g root -m 0440 "$SUDOERS.new" "$SUDOERS"
   rm -f "$SUDOERS.new"
+  # Update from the Stream Deck (system menu): same idea, a root-owned helper that only starts
+  # "parrafraktor update"
+  sed -e "s#@BIN@#$PF_BIN#" "$REPO/pi/update-start.sh" > "$UPDATE_HELPER.new"
+  install -o root -g root -m 0755 "$UPDATE_HELPER.new" "$UPDATE_HELPER"
+  rm -f "$UPDATE_HELPER.new"
+  printf '%s ALL=(root) NOPASSWD: %s start\n' "$USER_NAME" "$UPDATE_HELPER" > "$UPDATE_SUDOERS.new"
+  visudo -cf "$UPDATE_SUDOERS.new" >/dev/null || die "sudoers rule invalid"
+  install -o root -g root -m 0440 "$UPDATE_SUDOERS.new" "$UPDATE_SUDOERS"
+  rm -f "$UPDATE_SUDOERS.new"
   # Initial values if there are none yet: as set up above
   if [ ! -f "$DATA/netz.json" ]; then
     START_IP="${IP:-2.0.0.50/8}"
@@ -391,15 +403,15 @@ WantedBy=multi-user.target
 EOF
   systemctl daemon-reload
   systemctl enable parrafraktor-netz.service
-  echo "Network menu on: in the main menu hold Output, add Order, hold both 2 s, then the code."
+  echo "System menu on (network, settings, output, update): in the main menu hold Output, add Order, hold both 2 s, then the code."
 else
-  rm -f "$NET_HELPER" /etc/sudoers.d/parrafraktor-netz
+  rm -f "$NET_HELPER" /etc/sudoers.d/parrafraktor-netz "$UPDATE_HELPER" "$UPDATE_SUDOERS"
   if [ -f "$PF_SYSTEMD/parrafraktor-netz.service" ]; then
     systemctl disable parrafraktor-netz.service || true
     rm -f "$PF_SYSTEMD/parrafraktor-netz.service"
     systemctl daemon-reload
   fi
-  echo "No --net-code: no network menu."
+  echo "No --net-code: no system menu."
 fi
 
 # ---------- 9. Command parrafraktor and update unit ----------

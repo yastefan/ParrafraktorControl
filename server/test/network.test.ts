@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PARAMETER_DEFAULTS } from "@parrafraktor/engine";
 import { SETTINGS_DEFAULTS, checkPresets } from "@parrafraktor/protocol";
-import { HOLD_MS, MAIN, NETWORK_KEYS, CODE_WAIT_MS } from "../src/input/streamdeck/layout.js";
+import { HOLD_MS, MAIN, NETWORK_KEYS, CODE_WAIT_MS, SYSTEM_KEYS } from "../src/input/streamdeck/layout.js";
 import { StreamDeckModule } from "../src/input/streamdeck/index.js";
 import { NETWORK_DEFAULTS, isNetworkCode, networkFromEnv, checkNetwork, type Network, type NetworkStatus, type NetworkWish } from "../src/network.js";
 import { Controller } from "../src/controller.js";
@@ -50,6 +50,7 @@ class FakeNetwork implements Network {
 // Private members of the Stream Deck module the tests drive directly
 interface DeckInternals {
   menu: string;
+  system: { menu: string };
   keyDown(k: number): void;
   keyUp(k: number): void;
   turn(i: number, steps: number): void;
@@ -107,13 +108,19 @@ describe("network menu on the Stream Deck", () => {
     expect(s.takeover.soll).toBe(true);
   });
 
-  it("the right code opens the menu, a wrong one goes back", () => {
+  it("the right code opens the system menu, a wrong one goes back", () => {
     combo();
     vi.advanceTimersByTime(HOLD_MS.network);
     tap(1, 3, 5, 7);   // 2 4 6 8
-    expect(deck.menu).toBe("network");
+    expect(deck.menu).toBe("system");
+    expect(deck.system.menu).toBe("system");
+    tap(SYSTEM_KEYS.network);
+    expect(deck.system.menu).toBe("network");
+    tap(NETWORK_KEYS.back);
+    expect(deck.system.menu).toBe("system");
 
-    deck.keyDown(NETWORK_KEYS.back);
+    tap(SYSTEM_KEYS.back);
+    expect(deck.menu).toBe("main");
     combo();
     vi.advanceTimersByTime(HOLD_MS.network);
     tap(1, 3, 5);
@@ -133,7 +140,7 @@ describe("network menu on the Stream Deck", () => {
   it("draft with keys and encoders, only Apply applies", async () => {
     combo();
     vi.advanceTimersByTime(HOLD_MS.network);
-    tap(1, 3, 5, 7);
+    tap(1, 3, 5, 7, SYSTEM_KEYS.network);
     tap(NETWORK_KEYS.wifi, NETWORK_KEYS.lan, NETWORK_KEYS.prefix);
     deck.turn(3, 5);                 // 2.0.0.55
     deck.turn(0, 8);                 // 10.0.0.55
@@ -149,7 +156,7 @@ describe("network menu on the Stream Deck", () => {
   it("Reset drops the draft, encoders stay within 0 … 255", () => {
     combo();
     vi.advanceTimersByTime(HOLD_MS.network);
-    tap(1, 3, 5, 7);
+    tap(1, 3, 5, 7, SYSTEM_KEYS.network);
     deck.turn(1, -3);
     deck.turn(2, 300);
     expect(deck.fields().map((f) => f.value)).toEqual(["2", "0", "255", "50"]);

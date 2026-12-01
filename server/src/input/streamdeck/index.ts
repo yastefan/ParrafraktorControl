@@ -11,14 +11,16 @@ import {
   RANGES, IMPULSE_RANGES, PRESET_COUNT, isUsed, offsetsDiffer, SWITCHES, STEPPED, impulseValue, formatImpulse, formatValue, type ModuleStatus,
 } from "@parrafraktor/protocol";
 import { errorText, log } from "../../log.js";
-import { PREFIXES, sameWish, formatAddress, type Network, type NetworkWish } from "../../network.js";
+import type { Network } from "../../network.js";
+import type { Updater } from "../../update.js";
 import type { Controller } from "../../controller.js";
 import type { InputModule } from "../input.js";
 import {
-  CODE_WAIT_MS, MAIN, HOLD_MS, IMPULSE_KIND_KEYS, NETWORK_KEYS, IMPULSE_ENCODER_PAGES, SLOTS, KEY_ELEMENT_ORDER,
+  CODE_WAIT_MS, MAIN, HOLD_MS, IMPULSE_KIND_KEYS, IMPULSE_ENCODER_PAGES, SLOTS, KEY_ELEMENT_ORDER,
   KEY_IMPULSE_ENCODERS, KEY_PAGE, KEY_SYMMETRIC, KEY_BACK,
-  entryAt, encoderPages, pageCount, type Menu, type Encoder, type EncoderPage,
+  entryAt, encoderPages, pageCount, type Action, type Menu, type Encoder, type EncoderPage,
 } from "./layout.js";
+import { SystemMenus } from "./system.js";
 import { COLOR, Painter, TONE, type Hue, type Field, type KeyContent } from "./images.js";
 
 // @elgato-stream-deck/node needs node-hid (native) and is optional. Types come from the pure JS
@@ -34,12 +36,6 @@ const SEARCH_MS = 2000;
 const DRAW_MS = 50;      // at most 20 frames per second
 const FAST_MS = 60;       // detents faster than this count several times
 const SAVED_MS = 1200; // a preset key shows "saved" this long
-
-// What a key does: tap, hold or both (then a tap only triggers on release)
-interface Action {
-  tap?: () => void;
-  hold?: { ms: number; run: () => void };
-}
 
 export class StreamDeckModule implements InputModule {
   readonly name = "Stream Deck+";
@@ -63,12 +59,11 @@ export class StreamDeckModule implements InputModule {
   private hold: { key: number; tap?: () => void; timer: NodeJS.Timeout; triggered: boolean } | null = null;
   private saved: { nr: number; bis: number } | null = null;
 
-  // Network menu (only with network): key combination, code, draft of the settings
+  // System menu (only with network, i.e. on the Pi): key combination, code, then system.ts
   private combo: NodeJS.Timeout | null = null;
   private code = "";
   private codeTimer: NodeJS.Timeout | undefined;
-  private draft: NetworkWish | null = null;
-  private networkTimer: NodeJS.Timeout | undefined;
+  private readonly system: SystemMenus | null;
 
   // Last drawn images, so only what changed goes to the device
   private drawn = new Map<string, string>();
@@ -77,7 +72,11 @@ export class StreamDeckModule implements InputModule {
   private drawTimer: NodeJS.Timeout | undefined;
   private readonly onChange = () => this.drawSoon();
 
-  constructor(private readonly controller: Controller, private readonly network: Network | null = null) {}
+  constructor(private readonly controller: Controller, private readonly network: Network | null = null, updater: Updater | null = null) {
+    this.system = network
+      ? new SystemMenus(controller, network, updater, () => this.drawSoon(), () => this.open("main"))
+      : null;
+  }
 
   async start(): Promise<void> {
     try {
@@ -96,7 +95,7 @@ export class StreamDeckModule implements InputModule {
     clearTimeout(this.searchTimer);
     clearTimeout(this.drawTimer);
     clearTimeout(this.codeTimer);
-    clearInterval(this.networkTimer);
+    this.system?.stop();
     if (this.combo) clearTimeout(this.combo);
     if (this.encoderHold) clearTimeout(this.encoderHold.timer);
     this.controller.off("change", this.onChange);
@@ -230,19 +229,12 @@ export class StreamDeckModule implements InputModule {
     this.menu = menu;
     this.page = page;
     clearTimeout(this.codeTimer);
-    clearInterval(this.networkTimer);
-    this.networkTimer = undefined;
     if (menu === "code") {
       this.code = "";
       this.codeTimer = setTimeout(() => { this.open("main"); this.drawSoon(); }, CODE_WAIT_MS);
     }
-    if (menu === "network" && this.network) {
-      const network = this.network;
-      this.draft = structuredClone(network.wish);
-      const refresh = () => void network.refresh().then(() => this.drawSoon(), () => {});
-      refresh();
-      this.networkTimer = setInterval(refresh, 2000);
-    }
+    if (menu === "system") this.system?.enter();
+    else this.system?.stop();
   }
 
   private codeDigit(digit: number): void {
@@ -253,38 +245,11 @@ export class StreamDeckModule implements InputModule {
       return;
     }
     if (this.code === this.network?.code) {
-      log("streamdeck", "network menu opened");
-      this.open("network");
+      log("streamdeck", "system menu opened");
+      this.open("system");
     } else {
-      log("streamdeck", "network menu: wrong code");
+      log("streamdeck", "system menu: wrong code");
       this.open("main");
-    }
-  }
-
-  private networkAction(key: number): Action | undefined {
-    const network = this.network, e = this.draft;
-    if (!network || !e) return undefined;
-    switch (key) {
-      case NETWORK_KEYS.wifi: return { tap: () => { e.ap = !e.ap; } };
-      case NETWORK_KEYS.lan: return { tap: () => { e.lan.modus = e.lan.modus === "dhcp" ? "fest" : "dhcp"; } };
-      case NETWORK_KEYS.prefix: return {
-        tap: () => {
-          const i = (PREFIXES as readonly number[]).indexOf(e.lan.praefix);
-          e.lan.praefix = PREFIXES[(i + 1) % PREFIXES.length]!;
-        },
-      };
-      case NETWORK_KEYS.apply: return {
-        tap: () => {
-          if (network.applying || sameWish(e, network.wish)) return;
-          void network.set(structuredClone(e)).then(() => {
-            if (this.menu === "network") this.draft = structuredClone(network.wish);
-            this.drawSoon();
-          });
-        },
-      };
-      case NETWORK_KEYS.back: return { tap: () => this.open("main") };
-      case NETWORK_KEYS.reset: return { tap: () => { this.draft = structuredClone(network.wish); } };
-      default: return undefined;
     }
   }
 
@@ -311,7 +276,7 @@ export class StreamDeckModule implements InputModule {
       }
     }
     if (this.menu === "code") return { tap: () => this.codeDigit(key + 1) };
-    if (this.menu === "network") return this.networkAction(key);
+    if (this.menu === "system") return this.system?.action(key);
     if (key === KEY_BACK) return { tap: () => this.open("main") };
     if (this.menu === "impulse") {
       const kind = IMPULSE_KIND_KEYS[key];
@@ -375,12 +340,8 @@ export class StreamDeckModule implements InputModule {
     const fast = now - (this.lastTurn[index] ?? 0) < FAST_MS;
     this.lastTurn[index] = now;
     if (this.menu === "code") return;
-    if (this.menu === "network") {
-      // one number of the fixed IP per encoder
-      const a = this.draft?.lan.adresse;
-      if (!a) return;
-      a[index] = Math.min(255, Math.max(0, a[index]! + steps * (fast ? 10 : 1)));
-      this.drawSoon();
+    if (this.menu === "system") {
+      this.system?.turn(index, steps, fast);
       return;
     }
     if (this.menu === "impulse") {
@@ -412,7 +373,7 @@ export class StreamDeckModule implements InputModule {
   // the base movement uses the offset
   private offsetMode(): boolean {
     if (!this.offsetPerElement) return false;
-    if (["impulse", "code", "network"].includes(this.menu) || !isUsed(this.controller.parameter.modus, "offset")) {
+    if (["impulse", "code", "system"].includes(this.menu) || !isUsed(this.controller.parameter.modus, "offset")) {
       this.offsetPerElement = false;
       return false;
     }
@@ -462,11 +423,8 @@ export class StreamDeckModule implements InputModule {
       else this.controller.reset("offset");
       return;
     }
-    if (this.menu === "network") {
-      // press: this number as saved again
-      const a = this.draft?.lan.adresse, w = this.network?.wish.lan.adresse;
-      if (a && w) a[index] = w[index]!;
-      this.drawSoon();
+    if (this.menu === "system") {
+      this.system?.press(index);
       return;
     }
     if (this.menu === "impulse") {
@@ -493,7 +451,11 @@ export class StreamDeckModule implements InputModule {
 
   // from: start (0 … 1), dx: distance as a fraction of the strip width
   private swipe(from: number, dx: number): void {
-    if (this.menu === "code" || this.menu === "network") return;
+    if (this.menu === "code") return;
+    if (this.menu === "system") {
+      this.system?.swipe(dx);
+      return;
+    }
     if (this.menu === "impulse") {
       // a short swipe counts as a tap, otherwise the impulse runs from the edge in the direction of the swipe
       if (Math.abs(dx) < 0.05) this.tapStrip(from);
@@ -562,9 +524,9 @@ export class StreamDeckModule implements InputModule {
     if (this.menu === "code") {
       return { title: String(key + 1), background: TONE.network.dark, text: TONE.network.bright };
     }
-    if (this.menu === "network") return this.networkKey(key);
+    if (this.menu === "system") return this.system?.keyContent(key, holding) ?? { title: "" };
     if (this.menu === "main" && this.combo && (key === MAIN.output || key === MAIN.ordering)) {
-      return { title: "Network", below: "hold …", background: TONE.network.dark, text: TONE.network.bright, border: TONE.network.bright };
+      return { title: "System", below: "hold …", background: TONE.network.dark, text: TONE.network.bright, border: TONE.network.bright };
     }
     if (this.menu === "main") {
       switch (key) {
@@ -637,42 +599,10 @@ export class StreamDeckModule implements InputModule {
     return entry(p.name, letztesPreset === i, { below: saved ? "stored" : holding ?? String(i + 1) });
   }
 
-  private networkKey(key: number): KeyContent {
-    const network = this.network, e = this.draft;
-    if (!network || !e) return { title: "" };
-    const tone = TONE.network;
-    const st = network.status;
-    const changed = !sameWish(e, network.wish);
-    const toggle = (title: string, on: boolean, below: string): KeyContent =>
-      on ? { title, below, background: tone.bright, text: tone.on } : { title, below, background: tone.dark };
-    switch (key) {
-      case NETWORK_KEYS.wifi: return toggle("WLAN", e.ap, e.ap ? "on" : "off");
-      case NETWORK_KEYS.lan: return toggle("LAN", e.lan.modus === "dhcp", e.lan.modus === "dhcp" ? "DHCP" : "fixed IP");
-      case NETWORK_KEYS.prefix: return { title: "Mask", below: `/${e.lan.praefix}`, background: tone.dark };
-      case NETWORK_KEYS.apply:
-        if (network.applying) return { title: "Apply", below: "applying …", background: COLOR.fading };
-        return changed
-          ? { title: "Apply", below: "changes", background: tone.bright, text: tone.on }
-          : { title: "Apply", below: network.message || "no changes", muted: true, background: tone.dark };
-      case NETWORK_KEYS.back: return { title: "‹ Back", border: tone.bright };
-      case NETWORK_KEYS.reset: return changed ? { title: "Reset", below: "draft", background: tone.dark } : { title: "Reset", muted: true };
-      case NETWORK_KEYS.lanState: {
-        const below = st.lanAddresses[0] ?? (st.cable === false ? "no cable" : "no address");
-        return { title: st.dhcpActive ? "LAN · DHCP" : "LAN", below, background: COLOR.field };
-      }
-      case NETWORK_KEYS.wifiState: return { title: "WLAN now", below: st.apOn ? "on" : "off", background: COLOR.field };
-      default: return { title: "" };
-    }
-  }
-
   // Header of the touch strip: name of the encoder page and its colour
   private stripHeader(): { name: string; tone: Hue } {
-    if (this.menu === "code") return { name: "Network · enter code", tone: TONE.network };
-    if (this.menu === "network") {
-      const e = this.draft;
-      const mode = e?.lan.modus === "dhcp" ? "DHCP, else fixed IP" : "fixed IP";
-      return { name: `Network · LAN ${mode} · ${e ? formatAddress(e) : ""}`, tone: TONE.network };
-    }
+    if (this.menu === "code") return { name: "System · enter code", tone: TONE.network };
+    if (this.menu === "system" && this.system) return this.system.header();
     if (this.menu === "impulse") {
       const page = IMPULSE_ENCODER_PAGES[this.impulseEncoderPage];
       return { name: `${page?.name ?? ""} · Strip: ${IMPULSE_NAME[this.controller.impulse.art]}`, tone: TONE.impulse };
@@ -686,11 +616,7 @@ export class StreamDeckModule implements InputModule {
     if (this.menu === "code") {
       return [0, 1, 2, 3].map((i): Field => ({ title: "Code", value: i < this.code.length ? "●" : "○", fraction: null }));
     }
-    if (this.menu === "network") {
-      const a = this.draft?.lan.adresse ?? [0, 0, 0, 0];
-      const w = this.network?.wish.lan.adresse;
-      return a.map((z, i): Field => ({ title: `IP ${i + 1}${w && w[i] !== z ? " *" : ""}`, value: String(z), fraction: z / 255 }));
-    }
+    if (this.menu === "system" && this.system) return this.system.fields();
     if (this.menu === "impulse") {
       const e = this.controller.impulse;
       // always four fields, so each stands above its encoder
