@@ -16,7 +16,7 @@
 // mirrors and hit the walls. Switchable to the haze (haze.ts): rays
 // with all reflections, from the front slightly offset, the elements one behind the other as installed.
 import {
-  ELEMENTS, Engine, MIRRORS_PER_ELEMENT, holeAt, smooth, applyImpulses,
+  ELEMENTS, Engine, MIRRORS_PER_ELEMENT, holeAt, smooth, applyImpulses, limitSpeed,
   type ImpulseSettings, type ImpulseAngles, type RunningImpulse, type Parameter, type Position,
 } from "@parrafraktor/engine";
 import type { Layout, Tick } from "@parrafraktor/protocol";
@@ -32,6 +32,7 @@ export interface PreviewData {
   live: boolean;
   layout: Layout;
   rotateMaxRpm: number;
+  tiltSpeedMax?: number;     // tilt speed limit in °/s as in the ticker, 0 or missing = off
   mode: FrontMode;
   view: View;
   phaserElements: boolean;   // phaser: front view of every element in the background
@@ -211,6 +212,8 @@ export class Preview {
   // cross-fade to a preset: starting position and its own smoothly running fraction
   private lastAngles: number[] = [];
   private fade: { id: number; from: number[]; fraction: number } | null = null;
+  // angles shown last, for the tilt speed limit
+  private limitedAngles: number[] | null = null;
   // phaser: trace of the last angles (oldest first) and height of the axis, followed smoothly
   private trace: number[][] = [];
   private traceTime = 0;
@@ -247,7 +250,7 @@ export class Preview {
         this.engine.advance(d.parameter, dt);
         const look = this.fading(d, this.angles(d, this.engine.all(d.parameter), dt), dt);
         this.lastAngles = look;
-        const angles = this.withImpulses(d, look);
+        const angles = this.limited(d, this.withImpulses(d, look), dt);
         this.draw(d, angles);
         this.onFrame?.(angles);
       }
@@ -321,6 +324,17 @@ export class Preview {
     if (!d.impulses.length) return angles;
     const impulses = d.impulses.map((i) => ({ ...i, alterS: i.alterS + d.impulsesSinceS }));
     return applyImpulses(angles.map((tilt) => ({ tilt, upm: 0 })), impulses, d.impulse, d.flash, d.layout.drehung).map((s) => s.tilt);
+  }
+
+  // Tilt speed limit as in the ticker, so the preview shows how slowly the mirrors follow.
+  // Not with rotation: the angle there comes from TiltRotate, the firmware ignores tilt meanwhile.
+  private limited(d: PreviewData, angles: number[], dt: number): number[] {
+    if (d.parameter.modus === "rotation") {
+      this.limitedAngles = null;
+      return angles;
+    }
+    this.limitedAngles = limitSpeed(this.limitedAngles, angles, d.tiltSpeedMax ?? 0, dt);
+    return this.limitedAngles;
   }
 
   // Visible angle per mirror in degrees: tilt plus the rotation via TiltRotate
