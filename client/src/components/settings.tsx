@@ -109,7 +109,7 @@ export function SettingsPanel({ state, close }: Props) {
 
         <Group title="Crossfade">
           <Slider
-            name="Duration" unit=" s" step={0.1} limits={LIMITS.ueberblendungS}
+            name="Duration" unit=" s" step={0.1} limits={LIMITS.ueberblendungS} zero="jump"
             value={draft.ueberblendungS} set={(v) => immediate({ ueberblendungS: v })}
             help="When switching the pattern, recalling a preset and switching the output on or off. For the output the app fades from or to the position of the MA – only if it can read the MA, otherwise the mirrors jump."
           />
@@ -120,6 +120,11 @@ export function SettingsPanel({ state, close }: Props) {
             name="TiltRotate max." unit=" rpm" step={0.1} limits={LIMITS.rotateMaxUpm}
             value={draft.rotateMaxUpm} set={(v) => immediate({ rotateMaxUpm: v })}
             help="Fastest speed of the mirrors (TiltRotate 5 or 250). The firmware turns at about 5.7 rpm, if 0 … 65535 on tilt is exactly one turn."
+          />
+          <Slider
+            name="Tilt speed max." unit=" °/s" step={1} limits={LIMITS.tiltSpeedMax} zero="off"
+            value={draft.tiltSpeedMax} set={(v) => immediate({ tiltSpeedMax: v })}
+            help="Limits how fast the mirrors turn, e.g. when moving the offset fader or with a flash. Applies to everything sent, also impulses and fades; faster patterns get flatter. The preview shows it. The firmware itself goes at most about 137 °/s. Not for rotation."
           />
         </Group>
 
@@ -230,7 +235,8 @@ const Group = ({ title, warning, children }: { title: string; warning?: boolean;
 interface Limits { min: number; max: number }
 
 function Slider(p: {
-  name: string; unit: string; step: number; limits: Limits; value: number; help?: string; set: (v: number) => void;
+  name: string; unit: string; step: number; limits: Limits; value: number; help?: string; zero?: string;
+  set: (v: number) => void;
 }) {
   // While dragging only show, send on release
   const [value, setValue] = useState(p.value);
@@ -245,7 +251,7 @@ function Slider(p: {
           onInput={(e) => setValue(Number((e.currentTarget as HTMLInputElement).value))}
           onChange={(e) => p.set(Number((e.currentTarget as HTMLInputElement).value))}
         />
-        <output>{value === 0 && p.unit === " s" ? "springen" : `${value}${p.unit}`}</output>
+        <output>{value === 0 && p.zero ? p.zero : `${value}${p.unit}`}</output>
       </label>
       {p.help && <p class="hilfe">{p.help}</p>}
     </>

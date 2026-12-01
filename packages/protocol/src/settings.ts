@@ -47,6 +47,7 @@ export interface Settings {
   aufbau: Layout;
   patch: PatchElement[];   // universe and start address per element
   rotateMaxUpm: number;    // revolutions per minute at the fastest TiltRotate value (5 or 250)
+  tiltSpeedMax: number;    // tilt speed limit in °/s for the output, 0 = off (engine limitSpeed)
   ueberblendungS: number;  // cross-fade when taking over and releasing, 0 = jump
   // Impulses: tilt in degrees for flash open (light from behind) and flash close (light from outside)
   flash: ImpulseAngles;
@@ -64,6 +65,7 @@ export const SETTINGS_DEFAULTS: Readonly<Settings> = {
   // mirror firmware: 64 MHz / 65 / 101 timer ticks, one step every 8 ticks at full speed,
   // 12800 steps per turn → 5.7 rpm (if 12800 steps really are one turn)
   rotateMaxUpm: 5.7,
+  tiltSpeedMax: 0,
   ueberblendungS: 2,
   // placeholder until the angles are determined on the real installation
   flash: { auf: 90, zu: 0 },
@@ -78,6 +80,8 @@ export const LIMITS = {
   universe: { min: 1, max: 63999 },
   adresse: { min: 1, max: ADDRESS_MAX },
   rotateMaxUpm: { min: 1, max: 60 },
+  // the mirror firmware itself goes at most about 137 °/s (STEPPER_MAX_SPEED)
+  tiltSpeedMax: { min: 0, max: 140 },
   ueberblendungS: { min: 0, max: 10 },
   priority: { min: 1, max: 200 },
   versatz: { min: -1, max: 0 },
@@ -122,6 +126,7 @@ export function checkSettings(raw: unknown, basis: Settings = SETTINGS_DEFAULTS)
     aufbau,
     patch,
     rotateMaxUpm: num(r.rotateMaxUpm, basis.rotateMaxUpm, LIMITS.rotateMaxUpm, false),
+    tiltSpeedMax: num(r.tiltSpeedMax, basis.tiltSpeedMax, LIMITS.tiltSpeedMax),
     ueberblendungS: num(r.ueberblendungS, basis.ueberblendungS, LIMITS.ueberblendungS, false),
     flash: {
       auf: num(f.auf, basis.flash.auf, LIMITS.tilt),

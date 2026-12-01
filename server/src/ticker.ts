@@ -15,7 +15,11 @@
 // Light scenes (scenes.ts): the other channels follow the scene of the last recalled preset,
 // fade linearly with the look and with the output from/to the MA; mirror channels always come
 // from the engine.
-import { Engine, blend, writeUniverses, smooth, applyImpulses, type Position } from "@parrafraktor/engine";
+//
+// Tilt speed limit (setting tiltSpeedMax): applied last, on what is sent, so it also slows down
+// impulses, preset fades and the cross-fade from the MA. Starts again from the MA's position
+// (or the look) each time the output goes on.
+import { Engine, blend, writeUniverses, smooth, applyImpulses, limitSpeed, type Position } from "@parrafraktor/engine";
 import type { TakeoverState } from "@parrafraktor/protocol";
 import type { Output } from "./output/index.js";
 import type { MaListener } from "./ma-listener.js";
@@ -63,6 +67,8 @@ export class Ticker {
   private other = new Map<number, Uint8Array>();
   private otherFrom: Map<number, Uint8Array> | null = null;
   private fadeFraction = 1;
+  // tilt sent last (for the speed limit), null while the output is off
+  private sent: number[] | null = null;
 
   constructor(private readonly controller: Controller, private readonly sources: Sources) {
     controller.on("fade", () => {
@@ -128,6 +134,15 @@ export class Ticker {
     return applyImpulses(app, impulses, this.controller.impulse, this.controller.settings.flash, this.controller.settings.aufbau.drehung);
   }
 
+  // Tilt speed limit on the positions to send; remembers what was sent even without a limit,
+  // so switching it on during the show does not make the mirrors jump
+  private limited(positions: Position[], ma: Position[] | null, maxDps: number, dt: number): Position[] {
+    const start = this.sent ?? ma?.map((p) => p.tilt) ?? null;
+    const tilts = limitSpeed(start, positions.map((p) => p.tilt), maxDps, dt);
+    this.sent = tilts;
+    return maxDps > 0 ? positions.map((p, g) => ({ ...p, tilt: tilts[g]! })) : positions;
+  }
+
   private step(dt: number): void {
     const { parameter, settings, takeover } = this.controller;
     this.engine.elementRotation = settings.aufbau.drehung;
@@ -148,10 +163,11 @@ export class Ticker {
       this.appPositions(dt);   // the cross-fade to a preset continues without output too
       this.otherChannels();
       if (before !== "aus") for (const o of outputs) o.release();
+      this.sent = null;
       return;
     }
     const app = this.withImpulses(this.appPositions(dt));
-    const positions = ma && fraction < 1 ? blend(ma, app, smooth(fraction)) : app;
+    const positions = this.limited(ma && fraction < 1 ? blend(ma, app, smooth(fraction)) : app, ma, settings.tiltSpeedMax, dt);
     let other = this.otherChannels();
     const maFrames = this.sources.maListener()?.frames();
     if (maFrames && fraction < 1) other = blendFromMa(maFrames, other, fraction);

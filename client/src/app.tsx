@@ -137,6 +137,7 @@ function PreviewArea() {
         live: appState.state.uebernahme.zustand === "an",
         layout: appState.state.einstellungen.aufbau,
         rotateMaxRpm: appState.state.einstellungen.rotateMaxUpm,
+        tiltSpeedMax: appState.state.einstellungen.tiltSpeedMax,
         mode: modeRef.current,
         view: viewRef.current,
         phaserElements: phaserElementsRef.current,
